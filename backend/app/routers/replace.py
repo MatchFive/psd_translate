@@ -11,7 +11,7 @@ from psd_tools import PSDImage
 
 from app.services.psd_parser import parse_psd, TextInfo, TextStyle, get_layer_bbox
 from app.services.translate_service import get_sheet, match_texts
-from app.services.text_renderer import render_text_on_layer, auto_fit_text
+from app.services.text_renderer import render_text_on_layer, clear_text_region
 from app.services.collision_solver import TextBox, solve_collisions
 
 router = APIRouter(prefix="/replace", tags=["Replace"])
@@ -41,64 +41,29 @@ class ReplaceResult(BaseModel):
     exported_files: List[str]
 
 
-def clear_text_region(img: Image.Image, bbox: Tuple[int, int, int, int], padding: int = 2) -> Image.Image:
-    """
-    清除文本区域：用周围像素的平均色填充文本 bbox 区域
-    用于在渲染新文本前去除原文本像素
-    """
-    x, y, w, h = bbox
-    img_w, img_h = img.size
-    
-    # 边界检查
-    x1 = max(0, x - padding)
-    y1 = max(0, y - padding)
-    x2 = min(img_w, x + w + padding)
-    y2 = min(img_h, y + h + padding)
-    
-    if x2 <= x1 or y2 <= y1:
-        return img
-    
-    # 复制图像
-    result = img.copy()
-    
-    # 计算周围采样区域的颜色（bbox 外一圈像素）
-    sample_pixels = []
-    
-    # 上边采样
-    if y1 > 0:
-        for px in range(x1, x2):
-            sample_pixels.append(img.getpixel((px, y1 - 1)))
-    
-    # 下边采样
-    if y2 < img_h:
-        for px in range(x1, x2):
-            sample_pixels.append(img.getpixel((px, y2)))
-    
-    # 左边采样
-    if x1 > 0:
-        for py in range(y1, y2):
-            sample_pixels.append(img.getpixel((x1 - 1, py)))
-    
-    # 右边采样
-    if x2 < img_w:
-        for py in range(y1, y2):
-            sample_pixels.append(img.getpixel((x2, py)))
-    
-    if sample_pixels:
-        # 计算 RGB 平均（忽略 alpha）
-        r = sum(p[0] for p in sample_pixels) // len(sample_pixels)
-        g = sum(p[1] for p in sample_pixels) // len(sample_pixels)
-        b = sum(p[2] for p in sample_pixels) // len(sample_pixels)
-        a = sum(p[3] for p in sample_pixels) // len(sample_pixels) if len(sample_pixels[0]) > 3 else 255
-    else:
-        # 默认透明
-        r, g, b, a = 0, 0, 0, 0
-    
-    # 填充区域
-    draw = ImageDraw.Draw(result)
-    draw.rectangle([x1, y1, x2 - 1, y2 - 1], fill=(r, g, b, a))
-    
-    return result
+def _find_layer_by_id(psd: PSDImage, layer_id: int):
+    """递归查找图层"""
+    for layer in psd:
+        if layer.layer_id == layer_id:
+            return layer
+        if hasattr(layer, '__iter__'):
+            for child in layer:
+                if child.layer_id == layer_id:
+                    return child
+                result = _find_layer_by_id_recursive(child, layer_id)
+                if result:
+                    return result
+    return None
+
+def _find_layer_by_id_recursive(layer, layer_id: int):
+    if layer.layer_id == layer_id:
+        return layer
+    if hasattr(layer, '__iter__'):
+        for child in layer:
+            result = _find_layer_by_id_recursive(child, layer_id)
+            if result:
+                return result
+    return None
 
 
 @router.post("/", response_model=ReplaceResult)
