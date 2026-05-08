@@ -1,0 +1,105 @@
+# psd_translate
+
+PSD 工程化翻译工具 —— 为游戏 UI 图标/素材的 Photoshop 源文件提供自动化翻译服务。
+
+## 功能
+
+- **PSD 解析**：遍历图层树，提取可编辑文本图层（TypeLayer）的文本、字体、字号、颜色、描边
+- **对照表导入**：CSV / Excel 翻译对照表，原文→译文自动匹配
+- **智能替换**：导出图层 → 清除原文本区域 → Pillow 按原样式渲染译文 → 合成
+- **碰撞对齐**：自动检测文本长度变化，缩小字号/微移位置，防止相邻图层重叠
+- **批量导出**：逐图层 PNG（透明背景）+ 全画布合并 PNG
+
+## 技术栈
+
+- **FastAPI** 后端 + **Vue3** 前端
+- **psd-tools** 解析 PSD 图层树
+- **Pillow** 文本渲染（字体/描边/颜色还原）
+- **非 COM 方案**：完全避免 Windows + Photoshop COM 依赖
+
+## 快速开始
+
+### 后端
+
+```bash
+cd backend
+pip install -r requirements.txt --break-system-packages
+python -m app.main
+# API 运行在 http://localhost:8088
+```
+
+### 前端
+
+```bash
+cd frontend
+npm install
+npm run dev
+# 开发服务器运行在 http://localhost:5173
+```
+
+## API 端点
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/upload` | 文件上传 |
+| POST | `/psd/parse/{filename}` | PSD 解析，提取文本图层 |
+| GET | `/psd/layers/{filename}` | 获取完整图层树 |
+| POST | `/translate/sheet/csv` | CSV 对照表上传 |
+| POST | `/translate/sheet/excel` | Excel 对照表上传 |
+| GET | `/translate/sheet/{project_id}` | 查看对照表 |
+| GET | `/translate/match/{project_id}/{psd_filename}` | 预览匹配结果 |
+| POST | `/replace/` | 执行替换 & 导出 |
+| POST | `/replace/preview` | 预览单图层替换效果 |
+
+## 工作流
+
+```
+上传 PSD → 解析图层 → 上传对照表 → 匹配文本 → 替换 & 导出
+              ↓              ↓              ↓              ↓
+         提取文本图层     CSV/Excel      原文→译文      逐图层 PNG
+         + 样式信息       原文/译文列     自动填充       全画布 PNG
+```
+
+## 项目结构
+
+```
+psd_translate/
+├── backend/
+│   ├── app/
+│   │   ├── main.py               # FastAPI 入口
+│   │   ├── routers/
+│   │   │   ├── psd.py            # PSD 解析 API
+│   │   │   ├── translate.py      # 对照表管理
+│   │   │   └── replace.py        # 替换 + 导出
+│   │   └── services/
+│   │       ├── psd_parser.py     # PSD 解析核心
+│   │       ├── translate_service.py  # 对照表 CRUD
+│   │       ├── text_renderer.py    # Pillow 文本渲染
+│   │       └── collision_solver.py # 碰撞检测
+│   └── requirements.txt
+├── frontend/
+│   └── src/
+│       ├── views/EditorView.vue   # 主工作台
+│       └── api/index.ts           # API 封装
+├── docs/
+│   └── dev-plan-001-psd_translate.md
+└── README.md
+```
+
+## 路线图
+
+| 阶段 | 内容 | 状态 |
+|------|------|------|
+| 1 | 基础骨架 | ✅ |
+| 2 | PSD 解析 + 文本提取 | ✅ |
+| 3 | 对照表管理 + 匹配 | ✅ |
+| 4 | 文本替换 + 碰撞对齐 | ✅ |
+| 5 | 导出 PNG | ✅ |
+| 6 | 前端工作台 | ✅ |
+| 7 | 栅格化文本 OCR（P1） | 待开发 |
+| 8 | 字体智能匹配（P1） | 待开发 |
+| 9 | PSD 保存（尽力而为，P1） | 待开发 |
+
+## License
+
+MIT
