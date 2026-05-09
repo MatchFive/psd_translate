@@ -93,13 +93,35 @@ psd_translate/
 | 1 | 基础骨架 | ✅ |
 | 2 | PSD 解析 + 文本提取 | ✅ |
 | 3 | 对照表管理 + 匹配 | ✅ |
-| 4 | 文本替换 + 碰撞对齐 | ✅ |
-| 5 | 导出 PNG | ✅ |
+| 4 | 文本替换 | ✅ 双方案：PSD 直接修改 / Cairo 渲染 |
+| 5 | 碰撞对齐 + 导出 PNG | ✅ |
 | 6 | 前端工作台 | ✅ |
-| 7 | 栅格化文本 OCR（P1） | 待开发 |
-| 8 | 字体智能匹配（P1） | 待开发 |
-| 9 | PSD 保存（尽力而为，P1） | 待开发 |
+| 7 | 单元测试 | ✅ 4/4 通过 |
+| 8 | **端到端真实 PSD 验证** | ⏳ 待测试 |
+| 9 | 栅格化文本 OCR（P1） | 待开发 |
+| 10 | 字体智能匹配（P1） | 待开发 |
 
-## License
+## 当前状态
 
-MIT
+**代码提交**：3 次 commit，全部在本地 master
+- `caad755` PSD 引擎直接修改 + 单元测试
+- `f606a64` Cairo 文本渲染升级
+- `86fc33b` 项目骨架初始化
+
+**API 端点**（14 个）
+| 端点 | 说明 |
+|------|------|
+| POST /upload | 文件上传 |
+| POST /psd/parse/{filename} | PSD 解析 |
+| POST /translate/sheet/csv | 对照表导入 |
+| GET /translate/match/{project_id}/{psd_filename} | 匹配预览 |
+| **POST /replace/psd** | **直接修改 PSD（推荐）** |
+| POST /replace/ | Cairo 渲染导出 |
+
+**技术方案确认**
+- **首选**：`psd-tools` 底层 API 直接修改 TypeLayer 引擎数据，文本保持可编辑
+- **Fallback**：`pycairo` 高质量文本渲染，导出 PNG
+- **P1 补充**：栅格化文本用 OCR + 百练 AI 图生图
+
+**下一步**
+提供真实 PSD 文件做端到端验证，确认 Photoshop/GIMP 打开后文本可编辑。
