@@ -29,10 +29,28 @@ _sheet_store: Dict[str, TranslationSheet] = {}
 
 
 def load_sheet_from_csv(project_id: str, file_path: Path, source_col: str = "原文", target_col: str = "译文") -> TranslationSheet:
-    """从 CSV 加载翻译对照表"""
+    """从 CSV 加载翻译对照表，自动检测编码（UTF-8 / GBK / GB2312 / GB18030）"""
     sheet = TranslationSheet(project_id=project_id)
     
-    with open(file_path, "r", encoding="utf-8-sig") as f:
+    encodings = ["utf-8-sig", "utf-8", "gbk", "gb2312", "gb18030"]
+    f = None
+    last_err = None
+    for enc in encodings:
+        try:
+            f = open(file_path, "r", encoding=enc, newline="")
+            # 尝试读取第一行验证编码是否正确
+            f.readline()
+            f.seek(0)
+            break
+        except (UnicodeDecodeError, UnicodeError) as e:
+            last_err = e
+            if f:
+                f.close()
+            continue
+    else:
+        raise last_err or UnicodeDecodeError(f"无法解码文件: {file_path}")
+    
+    with f:
         reader = csv.DictReader(f)
         for row in reader:
             src = row.get(source_col, "").strip()
