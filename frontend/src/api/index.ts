@@ -58,6 +58,23 @@ export async function replaceTexts(
   });
 }
 
+export async function replaceTextsPsd(
+  psdFilename: string,
+  projectId: string,
+  opts?: { autoShrink?: boolean; minFontSize?: number }
+) {
+  return fetchJson('/replace/psd', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      psd_filename: psdFilename,
+      project_id: projectId,
+      auto_shrink: opts?.autoShrink ?? true,
+      min_font_size: opts?.minFontSize ?? 8.0,
+    }),
+  });
+}
+
 export async function previewReplacement(psdFilename: string, projectId: string) {
   return fetchJson('/replace/preview', {
     method: 'POST',

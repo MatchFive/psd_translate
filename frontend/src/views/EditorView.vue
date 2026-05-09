@@ -23,7 +23,8 @@
         <h3>3. 操作</h3>
         <button :disabled="!psdFilename" @click="doParse">解析 PSD</button>
         <button :disabled="!psdFilename || !sheetLoaded" @click="doMatch">预览匹配</button>
-        <button :disabled="!psdFilename || !sheetLoaded" @click="doReplace">执行替换 & 导出</button>
+        <button :disabled="!psdFilename || !sheetLoaded" @click="doReplacePsd">直接修改 PSD（推荐）</button>
+        <button :disabled="!psdFilename || !sheetLoaded" @click="doReplace">Cairo 渲染导出</button>
       </div>
     </section>
 
@@ -54,7 +55,7 @@
     <section v-if="replaceResult" class="result-section">
       <h3>替换结果</h3>
       <p>成功: {{ replaceResult.replaced_layers }} / {{ replaceResult.total_layers }} 图层</p>
-      <p v-if="replaceResult.failed_layers.length">失败: {{ replaceResult.failed_layers.map((x: any) => x.layer).join(', ') }}</p>
+      <p v-if="replaceResult.failed_layers.length">失败: {{ replaceResult.failed_layers.map((x: any) => x.layer || x.layer_id || 'unknown').join(', ') }}</p>
       <div v-if="replaceResult.exported_files.length">
         <h4>导出文件</h4>
         <ul>
@@ -75,7 +76,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import {
-  uploadFile, parsePsd, uploadSheetCsv, previewMatch, replaceTexts,
+  uploadFile, parsePsd, uploadSheetCsv, previewMatch, replaceTexts, replaceTextsPsd,
 } from '../api';
 
 const psdFilename = ref('');
@@ -148,6 +149,21 @@ async function doMatch() {
     pushLog(`匹配完成: ${res.matched} 匹配, ${res.unmatched} 未匹配`);
   } catch (err) {
     pushLog(`匹配失败: ${String(err)}`);
+  }
+}
+
+async function doReplacePsd() {
+  if (!psdFilename.value || !projectId.value) return;
+  try {
+    pushLog('开始直接修改 PSD 文本引擎...');
+    const res = await replaceTextsPsd(psdFilename.value, projectId.value);
+    replaceResult.value = res;
+    pushLog(`PSD 修改完成: ${res.replaced_layers}/${res.total_layers} 成功`);
+    if (res.exported_files.length) {
+      pushLog(`导出 ${res.exported_files.length} 个文件`);
+    }
+  } catch (err) {
+    pushLog(`PSD 修改失败: ${String(err)}`);
   }
 }
 

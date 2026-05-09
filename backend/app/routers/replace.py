@@ -11,6 +11,7 @@ from psd_tools import PSDImage
 
 from app.services.psd_parser import parse_psd, TextInfo, TextStyle, get_layer_bbox
 from app.services.translate_service import get_sheet, match_texts
+from app.services.psd_writer import modify_layer_text, batch_modify_texts
 from app.services.text_renderer import render_text_on_layer, clear_text_region
 from app.services.collision_solver import TextBox, solve_collisions
 
@@ -64,6 +65,136 @@ def _find_layer_by_id_recursive(layer, layer_id: int):
             if result:
                 return result
     return None
+
+
+@router.post("/psd", response_model=ReplaceResult)
+async def replace_texts_psd(req: ReplaceRequest):
+    """
+    优先方案：直接修改 PSD 内部文本引擎数据，保持文本可编辑性
+    
+    流程：
+    1. 解析 PSD，提取文本图层
+    2. 对照表匹配
+    3. 用 psd_writer 逐图层修改文本和字号
+    4. 保存新 PSD
+    5. 用 psd-tools 导出 PNG 预览
+    """
+    psd_path = UPLOAD_DIR / req.psd_filename
+    if not psd_path.exists():
+        raise HTTPException(status_code=404, detail=f"PSD 文件不存在: {req.psd_filename}")
+    
+    # 1. 解析 PSD（获取文本图层信息）
+    try:
+        parsed = parse_psd(psd_path)
+    except Exception as e:
+        logger.exception("PSD 解析失败")
+        raise HTTPException(status_code=500, detail=f"PSD 解析失败: {str(e)}")
+    
+    texts: List[TextInfo] = []
+    for t_dict in parsed["texts"]:
+        style_dict = t_dict["style"]
+        style = TextStyle(
+            font=style_dict.get("font", "Arial"),
+            size=style_dict.get("size", 12.0),
+            color=tuple(style_dict.get("color", [0,0,0,255])),
+            bold=style_dict.get("bold", False),
+            italic=style_dict.get("italic", False),
+            stroke_color=tuple(style_dict.get("stroke_color")) if style_dict.get("stroke_color") else None,
+            stroke_size=style_dict.get("stroke_size", 0.0),
+            effects_raw=style_dict.get("effects_raw", {}),
+        )
+        texts.append(TextInfo(
+            layer_id=t_dict["layer_id"],
+            layer_name=t_dict["layer_name"],
+            text=t_dict["text"],
+            is_type_layer=t_dict["is_type_layer"],
+            bbox=tuple(t_dict["bbox"]),
+            style=style,
+            parent_path=t_dict.get("parent_path", ""),
+        ))
+    
+    if not texts:
+        raise HTTPException(status_code=400, detail="PSD 中未找到可编辑文本图层")
+    
+    # 2. 对照表匹配
+    sheet = get_sheet(req.project_id)
+    if not sheet:
+        raise HTTPException(status_code=400, detail=f"项目 {req.project_id} 未加载对照表，请先上传")
+    
+    original_texts = [t.text for t in texts]
+    matched = match_texts(req.project_id, original_texts)
+    
+    # 3. 批量修改 PSD
+    translations = {}
+    failed_layers = []
+    
+    for text_info in texts:
+        translated = matched.get(text_info.text)
+        if not translated:
+            logger.info(f"图层 {text_info.layer_name}: 原文 '{text_info.text}' 未匹配到译文，跳过")
+            continue
+        
+        # 计算字号调整比例
+        size_ratio = 1.0
+        if req.auto_shrink and len(translated) > len(text_info.text):
+            ratio = len(text_info.text) / len(translated)
+            size_ratio = max(req.min_font_size / text_info.style.size, ratio * 1.1)
+        
+        translations[text_info.layer_id] = translated
+    
+    # 输出路径
+    output_psd_path = EXPORT_DIR / f"{req.project_id}_{req.psd_filename}"
+    
+    try:
+        results = batch_modify_texts(
+            str(psd_path),
+            str(output_psd_path),
+            translations,
+            auto_adjust_size=req.auto_shrink,
+        )
+    except Exception as e:
+        logger.exception("PSD 直接修改失败")
+        raise HTTPException(status_code=500, detail=f"PSD 修改失败: {str(e)}")
+    
+    replaced_count = sum(1 for r in results if r.get("success"))
+    failed_layers = [{"layer": r.get("layer_id"), "reason": r.get("message")} for r in results if not r.get("success")]
+    
+    # 4. 导出 PNG 预览
+    exported_files = []
+    try:
+        from psd_tools import PSDImage
+        psd_img = PSDImage.open(output_psd_path)
+        
+        # 全画布导出
+        full_img = psd_img.topil()
+        if full_img:
+            canvas_path = EXPORT_DIR / f"{req.project_id}_canvas_translated.png"
+            full_img.save(canvas_path, "PNG")
+            exported_files.append(str(canvas_path.name))
+        
+        # 逐图层导出
+        for layer in psd_img:
+            layer_img = layer.topil()
+            if layer_img:
+                safe_name = "".join(c for c in layer.name if c.isalnum() or c in "_-").strip() or f"layer_{layer.layer_id}"
+                layer_path = EXPORT_DIR / f"{req.project_id}_{safe_name}_translated.png"
+                layer_img.save(layer_path, "PNG")
+                exported_files.append(str(layer_path.name))
+        
+        psd_img.close()
+    except Exception as e:
+        logger.exception("PNG 导出失败")
+        failed_layers.append({"layer": "export", "reason": str(e)})
+    
+    return ReplaceResult(
+        project_id=req.project_id,
+        psd_filename=req.psd_filename,
+        total_layers=len(texts),
+        replaced_layers=replaced_count,
+        failed_layers=failed_layers,
+        collision_adjustments={},  # PSD 直接修改不涉及碰撞检测
+        exported_files=exported_files,
+    )
 
 
 @router.post("/", response_model=ReplaceResult)
