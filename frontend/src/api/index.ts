@@ -16,7 +16,7 @@ export async function uploadFile(file: File) {
 }
 
 export async function parsePsd(filename: string) {
-  return fetchJson(`/psd/parse/${encodeURIComponent(filename)}`);
+  return fetchJson(`/psd/parse/${encodeURIComponent(filename)}`, { method: 'POST' });
 }
 
 export async function uploadSheetCsv(

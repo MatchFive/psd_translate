@@ -172,39 +172,40 @@ def parse_psd(file_path: str | Path) -> Dict[str, Any]:
     if not file_path.exists():
         raise FileNotFoundError(f"PSD 文件不存在: {file_path}")
     
-    psd = PSDImage.open(file_path)
-    
-    all_texts: List[TextInfo] = []
-    all_layers: List[LayerInfo] = []
-    rasterized_candidates: List[LayerInfo] = []
-    
-    # PSDImage 顶层就是图层列表
-    for layer in psd:
-        texts, layers = _walk_layers(layer)
-        all_texts.extend(texts)
-        all_layers.extend(layers)
-    
-    # 找出可能含栅格化文本的图层（非文本图层的 PixelLayer）
-    for layer_info in all_layers:
-        if not layer_info.is_group:
-            is_known_text = any(t.layer_id == layer_info.layer_id for t in all_texts)
-            if not is_known_text:
-                rasterized_candidates.append(layer_info)
-    
-    result = {
-        "file": str(file_path),
-        "width": psd.width,
-        "height": psd.height,
-        "mode": str(psd.color_mode),
-        "layers": [layer_info_to_dict(l) for l in all_layers],
-        "texts": [text_info_to_dict(t) for t in all_texts],
-        "rasterized_candidates": [layer_info_to_dict(l) for l in rasterized_candidates],
-        "text_count": len(all_texts),
-        "rasterized_count": len(rasterized_candidates),
-    }
-    
-    psd.close()
-    return result
+    try:
+        psd = PSDImage.open(file_path)
+        all_texts: List[TextInfo] = []
+        all_layers: List[LayerInfo] = []
+        rasterized_candidates: List[LayerInfo] = []
+
+        # PSDImage 顶层就是图层列表
+        for layer in psd:
+            texts, layers = _walk_layers(layer)
+            all_texts.extend(texts)
+            all_layers.extend(layers)
+
+        # 找出可能含栅格化文本的图层（非文本图层的 PixelLayer）
+        for layer_info in all_layers:
+            if not layer_info.is_group:
+                is_known_text = any(t.layer_id == layer_info.layer_id for t in all_texts)
+                if not is_known_text:
+                    rasterized_candidates.append(layer_info)
+
+        result = {
+            "file": str(file_path),
+            "width": psd.width,
+            "height": psd.height,
+            "mode": str(psd.color_mode),
+            "layers": [layer_info_to_dict(l) for l in all_layers],
+            "texts": [text_info_to_dict(t) for t in all_texts],
+            "rasterized_candidates": [layer_info_to_dict(l) for l in rasterized_candidates],
+            "text_count": len(all_texts),
+            "rasterized_count": len(rasterized_candidates),
+        }
+        return result
+    except Exception as e:
+        logger.exception(f"解析 PSD 文件失败: {file_path}")
+        raise
 
 
 def layer_info_to_dict(li: LayerInfo) -> Dict[str, Any]:
